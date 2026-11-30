@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   ClipboardPaste,
@@ -13,11 +14,12 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, fileUrl } from "./api";
 import { EditMemeModal } from "./components/EditMemeModal";
 import { ImportModal } from "./components/ImportModal";
 import { SettingsModal } from "./components/SettingsModal";
+import { matchesTag, TagFilterBar } from "./components/TagFilterBar";
 import type { AppSettings, ImportResult, MemeItem, MemePage, TagInfo } from "./types";
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -48,15 +50,53 @@ export function App() {
 
   const [showImport, setShowImport] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showTagPopover, setShowTagPopover] = useState(false);
   const [editingMeme, setEditingMeme] = useState<MemeItem | null>(null);
   const [pinned, setPinned] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [toast, setToast] = useState("");
+  const [hashDismissedToken, setHashDismissedToken] = useState<string | null>(null);
+  const [hashSuggestIdx, setHashSuggestIdx] = useState(0);
 
   const searchRef = useRef<HTMLInputElement>(null);
+  const searchWrapRef = useRef<HTMLDivElement>(null);
+  const hashListRef = useRef<HTMLDivElement>(null);
   const hoverTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const wheelLockRef = useRef(0);
+
+  const hashMatch = useMemo(() => /(?:^|\s)(#([^\s#]*))$/.exec(query), [query]);
+  const hashToken = hashMatch ? hashMatch[1] : null;
+  const hashKeyword = hashMatch ? hashMatch[2] : "";
+
+  const hashSuggestions = useMemo(() => {
+    if (!hashMatch) return [];
+    const selectedSet = new Set(selectedTags);
+    const unselected: TagInfo[] = [];
+    const selected: TagInfo[] = [];
+    for (const t of tags) {
+      if (!matchesTag(t, hashKeyword)) continue;
+      if (selectedSet.has(t.name)) {
+        selected.push(t);
+      } else {
+        unselected.push(t);
+      }
+    }
+    return [...unselected, ...selected].slice(0, 30);
+  }, [hashMatch, hashKeyword, tags, selectedTags]);
+
+  const hashSuggestOpen = Boolean(
+    hashMatch && hashDismissedToken !== hashToken && tags.length > 0,
+  );
+
+  // Avoid flashing empty grid when user types a bare "#" to open tag autocomplete
+  const effectiveQuery = useMemo(() => {
+    if (!hashMatch) return query;
+    if (hashKeyword === "") {
+      return query.replace(/(?:^|\s)#$/, "").trim();
+    }
+    return query.replace(/(?:^|\s)#([^\s#]*)$/, " $1").trim();
+  }, [query, hashMatch, hashKeyword]);
 
   const flashToast = useCallback((msg: string) => {
     setToast(msg);
@@ -75,7 +115,7 @@ export function App() {
   const refreshMemes = useCallback(async () => {
     try {
       const res = await api.queryMemes({
-        query,
+        query: effectiveQuery,
         tags: selectedTags,
         page,
         pageSize: settings.pageSize || 20,
@@ -86,7 +126,7 @@ export function App() {
     } catch (e) {
       flashToast(`加载失败: ${String(e)}`);
     }
-  }, [query, selectedTags, page, settings.pageSize, sort, flashToast]);
+  }, [effectiveQuery, selectedTags, page, settings.pageSize, sort, flashToast]);
 
   const refreshTags = useCallback(async () => {
     try {
@@ -211,14 +251,89 @@ export function App() {
     [clearHoverPreview, flashToast, pinned, refreshMemes],
   );
 
+  const toggleTagFilter = useCallback((tagName: string) => {
+    setPage(1);
+    setSelectedTags((prev) =>
+      prev.includes(tagName)
+        ? prev.filter((t) => t !== tagName)
+        : [...prev, tagName],
+    );
+  }, []);
+
+  const selectHashTag = useCallback(
+    (tagName: string) => {
+      toggleTagFilter(tagName);
+      setQuery((prev) => prev.replace(/(?:^|\s)#[^\s#]*$/, "").trimStart());
+      setHashDismissedToken(null);
+      setHashSuggestIdx(0);
+      setPage(1);
+      window.setTimeout(() => searchRef.current?.focus(), 0);
+    },
+    [toggleTagFilter],
+  );
+
+  // Reset active suggestion index when the # token changes
+  useEffect(() => {
+    setHashSuggestIdx(0);
+  }, [hashToken]);
+
+  // Clear preview whenever tag popover or # autocomplete opens
+  useEffect(() => {
+    if (showTagPopover || hashSuggestOpen) {
+      clearHoverPreview();
+    }
+  }, [showTagPopover, hashSuggestOpen, clearHoverPreview]);
+
+  // Scroll active # suggestion into view
+  useEffect(() => {
+    if (!hashSuggestOpen) return;
+    const activeEl = hashListRef.current?.children[hashSuggestIdx] as
+      | HTMLElement
+      | undefined;
+    activeEl?.scrollIntoView({ block: "nearest" });
+  }, [hashSuggestOpen, hashSuggestIdx]);
+
+  // Dismiss # suggestion dropdown on outside click
+  useEffect(() => {
+    if (!hashSuggestOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        searchWrapRef.current &&
+        !searchWrapRef.current.contains(e.target as Node)
+      ) {
+        setHashDismissedToken(hashToken);
+      }
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    return () => document.removeEventListener("mousedown", onMouseDown);
+  }, [hashSuggestOpen, hashToken]);
+
   // Keyboard navigation & pagination
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+
       if (showImport || showSettings || editingMeme) {
         if (e.key === "Escape") {
           setShowImport(false);
           setShowSettings(false);
           setEditingMeme(null);
+        }
+        return;
+      }
+
+      if (showTagPopover) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setShowTagPopover(false);
+        }
+        return;
+      }
+
+      if (hashSuggestOpen) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setHashDismissedToken(hashToken);
         }
         return;
       }
@@ -246,7 +361,10 @@ export function App() {
   }, [
     showImport,
     showSettings,
+    showTagPopover,
     editingMeme,
+    hashSuggestOpen,
+    hashToken,
     query,
     data.items,
     data.totalPages,
@@ -267,13 +385,29 @@ export function App() {
     }
   };
 
-  const toggleTagFilter = (tagName: string) => {
-    setPage(1);
-    setSelectedTags((prev) =>
-      prev.includes(tagName)
-        ? prev.filter((t) => t !== tagName)
-        : [...prev, tagName],
-    );
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!hashSuggestOpen) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (hashSuggestions.length > 0) {
+        setHashSuggestIdx((i) => (i + 1) % hashSuggestions.length);
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (hashSuggestions.length > 0) {
+        setHashSuggestIdx(
+          (i) => (i - 1 + hashSuggestions.length) % hashSuggestions.length,
+        );
+      }
+    } else if (e.key === "Enter" || e.key === "Tab") {
+      if (hashSuggestions[hashSuggestIdx]) {
+        e.preventDefault();
+        selectHashTag(hashSuggestions[hashSuggestIdx].name);
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setHashDismissedToken(hashToken);
+    }
   };
 
   const handleQuickClipboard = async () => {
@@ -298,17 +432,19 @@ export function App() {
           <span>MemeDock</span>
         </div>
 
-        <div className="search-wrap">
+        <div className="search-wrap" ref={searchWrapRef}>
           <Search size={13} color="var(--text-muted)" />
           <input
             ref={searchRef}
             className="search-input"
-            placeholder="搜索别名 / 拼音首字母 / 标签..."
+            placeholder="搜索别名 / 拼音 / 输入 # 选标签..."
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
+              setHashDismissedToken(null);
               setPage(1);
             }}
+            onKeyDown={handleSearchKeyDown}
           />
           {query && (
             <button
@@ -316,11 +452,52 @@ export function App() {
               style={{ width: 18, height: 18 }}
               onClick={() => {
                 setQuery("");
+                setHashDismissedToken(null);
                 setPage(1);
               }}
             >
               <X size={12} />
             </button>
+          )}
+
+          {hashSuggestOpen && (
+            <div className="hash-suggest" role="listbox" aria-label="标签补全">
+              <div className="hash-suggest-header">
+                <span>选择标签</span>
+                <span className="hash-suggest-hint">↑↓ 切换 · Enter/Tab 选中 · Esc 关闭</span>
+              </div>
+              <div className="hash-suggest-list" ref={hashListRef}>
+                {hashSuggestions.length > 0 ? (
+                  hashSuggestions.map((t, idx) => {
+                    const isSelected = selectedTags.includes(t.name);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="option"
+                        aria-selected={idx === hashSuggestIdx}
+                        className={`hash-suggest-item ${
+                          idx === hashSuggestIdx ? "active" : ""
+                        } ${isSelected ? "selected" : ""}`}
+                        onMouseEnter={() => setHashSuggestIdx(idx)}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          selectHashTag(t.name);
+                        }}
+                      >
+                        <span className="hash-suggest-name">
+                          #{t.name}
+                          {isSelected && <Check size={11} className="hash-suggest-check" />}
+                        </span>
+                        <span className="hash-suggest-count">{t.count}</span>
+                      </button>
+                    );
+                  })
+                ) : (
+                  <div className="hash-suggest-empty">没有匹配的标签</div>
+                )}
+              </div>
+            </div>
           )}
         </div>
 
@@ -365,44 +542,22 @@ export function App() {
       </div>
 
       {/* Sort & Multi-tag Filter Bar */}
-      <div className="tag-bar">
-        <select
-          className="sort-select"
-          value={sort}
-          onChange={(e) => {
-            setSort(e.target.value as "recent" | "frequent" | "newest");
-            setPage(1);
-          }}
-        >
-          <option value="recent">最近使用</option>
-          <option value="frequent">最常使用</option>
-          <option value="newest">最新导入</option>
-        </select>
-
-        {selectedTags.length > 0 && (
-          <button
-            className="tag-pill"
-            onClick={() => {
-              setSelectedTags([]);
-              setPage(1);
-            }}
-          >
-            清除筛选 ×
-          </button>
-        )}
-
-        {tags.map((t) => (
-          <button
-            key={t.id}
-            className={`tag-pill ${
-              selectedTags.includes(t.name) ? "selected" : ""
-            }`}
-            onClick={() => toggleTagFilter(t.name)}
-          >
-            #{t.name} ({t.count})
-          </button>
-        ))}
-      </div>
+      <TagFilterBar
+        sort={sort}
+        onSortChange={(nextSort) => {
+          setSort(nextSort);
+          setPage(1);
+        }}
+        tags={tags}
+        selectedTags={selectedTags}
+        onToggleTag={toggleTagFilter}
+        onClearTags={() => {
+          setSelectedTags([]);
+          setPage(1);
+        }}
+        popoverOpen={showTagPopover}
+        onPopoverOpenChange={setShowTagPopover}
+      />
 
       {/* 5x4 Grid */}
       <div

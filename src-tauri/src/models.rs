@@ -36,6 +36,8 @@ pub struct TagInfo {
     pub id: i64,
     pub name: String,
     pub count: i64,
+    pub pinyin_full: String,
+    pub pinyin_initials: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

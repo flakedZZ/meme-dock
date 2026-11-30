@@ -232,10 +232,10 @@ impl Database {
         let conn = self.conn.lock();
         let mut stmt = conn
             .prepare(
-                "SELECT t.id, t.name, COUNT(mt.meme_id) AS cnt
+                "SELECT t.id, t.name, COUNT(mt.meme_id) AS cnt, t.pinyin_full, t.pinyin_initials
                  FROM tags t
                  INNER JOIN meme_tags mt ON mt.tag_id = t.id
-                 GROUP BY t.id, t.name
+                 GROUP BY t.id, t.name, t.pinyin_full, t.pinyin_initials
                  ORDER BY cnt DESC, t.name ASC",
             )
             .map_err(|e| e.to_string())?;
@@ -246,6 +246,8 @@ impl Database {
                     id: row.get(0)?,
                     name: row.get(1)?,
                     count: row.get(2)?,
+                    pinyin_full: row.get(3)?,
+                    pinyin_initials: row.get(4)?,
                 })
             })
             .map_err(|e| e.to_string())?;

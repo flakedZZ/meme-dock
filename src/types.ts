@@ -28,6 +28,8 @@ export interface TagInfo {
   id: number;
   name: string;
   count: number;
+  pinyinFull?: string;
+  pinyinInitials?: string;
 }
 
 export interface AppSettings {
