@@ -1,5 +1,5 @@
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { RefreshCw, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { AppSettings, PlatformStatus } from "../types";
@@ -16,6 +16,9 @@ export function SettingsModal({ settings, onClose, onSaved }: Props) {
   const [autostartOn, setAutostartOn] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateMsg, setUpdateMsg] = useState("");
+  const [updateIsError, setUpdateIsError] = useState(false);
 
   useEffect(() => {
     api.getPlatformStatus().then(setPlatform);
@@ -31,6 +34,21 @@ export function SettingsModal({ settings, onClose, onSaved }: Props) {
       setAutostartOn(checked);
     } catch (e) {
       setError(`开机自启设置失败: ${String(e)}`);
+    }
+  };
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setUpdateMsg("正在检查更新...");
+    setUpdateIsError(false);
+    try {
+      const res = await api.checkForUpdates();
+      setUpdateMsg(res.message);
+    } catch (e) {
+      setUpdateMsg(String(e));
+      setUpdateIsError(true);
+    } finally {
+      setCheckingUpdate(false);
     }
   };
 
@@ -189,6 +207,39 @@ export function SettingsModal({ settings, onClose, onSaved }: Props) {
               )}
             </div>
           )}
+
+          <div
+            className="switch-row"
+            style={{
+              background: "var(--bg-subtle)",
+              padding: "8px 10px",
+              borderRadius: 8,
+            }}
+          >
+            <div>
+              <div>
+                软件版本：{platform ? `v${platform.appVersion}` : "加载中..."}
+              </div>
+              <div
+                className="switch-desc"
+                style={updateIsError ? { color: "var(--danger)" } : undefined}
+              >
+                {updateMsg || "启动时自动检查，也可手动检查新版本"}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={checkingUpdate}
+              onClick={handleCheckUpdate}
+            >
+              <RefreshCw
+                size={13}
+                className={checkingUpdate ? "spin" : undefined}
+              />
+              {checkingUpdate ? "检查中..." : "检查更新"}
+            </button>
+          </div>
 
           {platform && (
             <div className="switch-desc">数据目录：{platform.dataDir}</div>

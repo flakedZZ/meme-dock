@@ -119,6 +119,7 @@ pub struct PlatformStatus {
     pub os: String,
     pub accessibility_granted: bool,
     pub data_dir: String,
+    pub app_version: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

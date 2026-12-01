@@ -9,6 +9,7 @@ import type {
   QqDirInfo,
   ScanCandidate,
   TagInfo,
+  UpdateCheckResult,
 } from "./types";
 
 export function fileUrl(path: string): string {
@@ -61,6 +62,8 @@ export const api = {
     invoke<AppSettings>("save_settings", { settings }),
 
   getPlatformStatus: () => invoke<PlatformStatus>("get_platform_status"),
+
+  checkForUpdates: () => invoke<UpdateCheckResult>("check_for_updates"),
 
   openAccessibility: () => invoke<void>("open_accessibility"),
 

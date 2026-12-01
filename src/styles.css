@@ -128,6 +128,13 @@ button {
   flex-shrink: 0;
 }
 
+.brand-version {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-muted);
+  opacity: 0.85;
+}
+
 .search-wrap {
   position: relative;
   flex: 1;
@@ -967,4 +974,17 @@ button {
 
 .dock-pill:hover {
   filter: brightness(1.08);
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
 }

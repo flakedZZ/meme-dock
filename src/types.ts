@@ -85,6 +85,14 @@ export interface PlatformStatus {
   os: string;
   accessibilityGranted: boolean;
   dataDir: string;
+  appVersion: string;
+}
+
+export interface UpdateCheckResult {
+  available: boolean;
+  currentVersion: string;
+  latestVersion: string | null;
+  message: string;
 }
 
 export interface PasteResult {

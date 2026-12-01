@@ -55,6 +55,7 @@ export function App() {
   const [pinned, setPinned] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [toast, setToast] = useState("");
+  const [appVersion, setAppVersion] = useState("");
   const [hashDismissedToken, setHashDismissedToken] = useState<string | null>(null);
   const [hashSuggestIdx, setHashSuggestIdx] = useState(0);
 
@@ -142,6 +143,10 @@ export function App() {
       setSettings(s);
       applyTheme(s.theme);
     });
+    api
+      .getPlatformStatus()
+      .then((p) => setAppVersion(p.appVersion))
+      .catch(() => {});
   }, [applyTheme]);
 
   useEffect(() => {
@@ -430,6 +435,7 @@ export function App() {
         <div className="brand-drag" data-tauri-drag-region title="拖动窗口">
           <Sparkles size={14} />
           <span>MemeDock</span>
+          {appVersion && <span className="brand-version">v{appVersion}</span>}
         </div>
 
         <div className="search-wrap" ref={searchWrapRef}>

@@ -486,12 +486,18 @@ fn save_settings(
 }
 
 #[tauri::command]
-fn get_platform_status(state: State<'_, AppState>) -> PlatformStatus {
+fn get_platform_status(app: AppHandle, state: State<'_, AppState>) -> PlatformStatus {
     PlatformStatus {
         os: std::env::consts::OS.to_string(),
         accessibility_granted: check_accessibility_permission(),
         data_dir: state.store.data_dir.to_string_lossy().to_string(),
+        app_version: app.package_info().version.to_string(),
     }
+}
+
+#[tauri::command]
+async fn check_for_updates(app: AppHandle) -> Result<updates::UpdateCheckResult, String> {
+    updates::check_manual(app).await
 }
 
 #[tauri::command]
@@ -522,12 +528,14 @@ fn hide_main_window(app: AppHandle) {
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     let show_item = MenuItem::with_id(app, "toggle", "显示 / 隐藏 MemeDock", true, None::<&str>)?;
     let clip_item = MenuItem::with_id(app, "clip_import", "快速导入剪贴板表情", true, None::<&str>)?;
+    let update_item = MenuItem::with_id(app, "check_update", "检查更新", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "退出 MemeDock", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_item, &clip_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&show_item, &clip_item, &update_item, &quit_item])?;
 
+    let version = app.package_info().version.to_string();
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
-        .tooltip("MemeDock 表情包工具")
+        .tooltip(format!("MemeDock v{version}"))
         .on_menu_event(|app, event| match event.id.as_ref() {
             "toggle" => toggle_main_window(app),
             "clip_import" => {
@@ -535,6 +543,9 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 if let Ok(res) = run_clipboard_import(&state.store, &[]) {
                     let _ = app.emit("clipboard-imported", res);
                 }
+            }
+            "check_update" => {
+                updates::check_from_tray(app.clone());
             }
             "quit" => {
                 app.exit(0);
@@ -651,6 +662,7 @@ pub fn run() {
             get_settings,
             save_settings,
             get_platform_status,
+            check_for_updates,
             open_accessibility,
             set_suspend_blur_hide,
             open_main_from_dock,
