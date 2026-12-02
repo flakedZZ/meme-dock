@@ -49,7 +49,7 @@ export function App() {
   const [focusedIdx, setFocusedIdx] = useState(0);
 
   const [showImport, setShowImport] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"general" | "about" | null>(null);
   const [showTagPopover, setShowTagPopover] = useState(false);
   const [editingMeme, setEditingMeme] = useState<MemeItem | null>(null);
   const [pinned, setPinned] = useState(false);
@@ -159,8 +159,8 @@ export function App() {
 
   // Suspend blur auto-hide when pinned or a modal is open
   useEffect(() => {
-    api.setSuspendBlurHide(pinned || showImport || showSettings || !!editingMeme);
-  }, [pinned, showImport, showSettings, editingMeme]);
+    api.setSuspendBlurHide(pinned || showImport || !!settingsTab || !!editingMeme);
+  }, [pinned, showImport, settingsTab, editingMeme]);
 
   // Listen to backend events (focus search, global clipboard quick-capture)
   useEffect(() => {
@@ -318,10 +318,10 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
 
-      if (showImport || showSettings || editingMeme) {
+      if (showImport || settingsTab || editingMeme) {
         if (e.key === "Escape") {
           setShowImport(false);
-          setShowSettings(false);
+          setSettingsTab(null);
           setEditingMeme(null);
         }
         return;
@@ -365,7 +365,7 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     showImport,
-    showSettings,
+    settingsTab,
     showTagPopover,
     editingMeme,
     hashSuggestOpen,
@@ -435,7 +435,16 @@ export function App() {
         <div className="brand-drag" data-tauri-drag-region title="拖动窗口">
           <Sparkles size={14} />
           <span>MemeDock</span>
-          {appVersion && <span className="brand-version">v{appVersion}</span>}
+          {appVersion && (
+            <button
+              type="button"
+              className="brand-version"
+              title="关于 MemeDock"
+              onClick={() => setSettingsTab("about")}
+            >
+              v{appVersion}
+            </button>
+          )}
         </div>
 
         <div className="search-wrap" ref={searchWrapRef}>
@@ -531,7 +540,7 @@ export function App() {
         <button
           className="icon-btn"
           title="设置"
-          onClick={() => setShowSettings(true)}
+          onClick={() => setSettingsTab("general")}
         >
           <Settings size={15} />
         </button>
@@ -677,10 +686,11 @@ export function App() {
         />
       )}
 
-      {showSettings && (
+      {settingsTab && (
         <SettingsModal
           settings={settings}
-          onClose={() => setShowSettings(false)}
+          initialTab={settingsTab}
+          onClose={() => setSettingsTab(null)}
           onSaved={(next) => {
             setSettings(next);
             applyTheme(next.theme);
